@@ -1,0 +1,4 @@
+# per-deployment secrets, logs and registry state
+run/
+data/
+__pycache__/
