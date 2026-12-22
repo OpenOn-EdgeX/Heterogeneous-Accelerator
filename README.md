@@ -42,16 +42,3 @@ See [device-discovery/README.md](device-discovery/README.md) for the discovery s
 ## License
 
 See [LICENSE](LICENSE) for details.
-
-## Contributors
-
-| Name | Role |
-|------|------|
-| corehun | Project Lead |
-| DrakwonJ | Developer |
-| joingi99 | Developer |
-| KilJuHyun | Developer |
-| Kim-HanGyeol | Developer |
-| Nick-Stokes | Developer |
-| Sim-suyeon | Developer |
-| o-yejin | Developer |
