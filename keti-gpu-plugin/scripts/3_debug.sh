@@ -104,7 +104,7 @@ else
     echo "  scp scripts/3_debug.sh edge-node:/tmp/"
     echo ""
     echo "  # Or run directly on edge node:"
-    echo "  crictl logs -f \$(crictl ps --name scheduler -q)"
+    echo "  crictl logs -f \$(crictl ps --name gpu-plugin -q)"
     echo ""
     echo -e "${GREEN}========================================${NC}"
 fi

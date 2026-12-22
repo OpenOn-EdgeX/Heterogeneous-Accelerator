@@ -48,9 +48,6 @@ else
     echo -e "${GREEN}Namespace $NAMESPACE already exists${NC}"
 fi
 
-echo -e "${YELLOW}Deploying ConfigMap...${NC}"
-kubectl apply -f deploy/configmap.yaml
-
 echo -e "${YELLOW}Deploying DaemonSet...${NC}"
 kubectl apply -f deploy/daemonset.yaml
 

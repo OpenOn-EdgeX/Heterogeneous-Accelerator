@@ -4,7 +4,7 @@
 FROM python:3.11-slim
 
 LABEL maintainer="KETI"
-LABEL description="KETI GPU Plugin for KubeEdge with Device Plugin"
+LABEL description="KETI GPU Plugin: GPU discovery and virtual unit registration"
 
 # Set working directory
 WORKDIR /app
@@ -20,11 +20,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application code
 COPY cmd/ ./cmd/
 COPY pkg/ ./pkg/
-COPY internal/ ./internal/
-COPY config/ ./config/
-
-# Copy vai_accelerator.so for KETI SM partitioning
-COPY vai_accelerator/libvai_accelerator.so /app/libvai_accelerator.so
 
 # Generate gRPC proto files
 RUN python -m grpc_tools.protoc \

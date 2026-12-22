@@ -1,0 +1,18 @@
+# keti-gpu-plugin 등록 확인용 Pod
+# 가상 단위 1개를 요청하고, 할당된 GPU가 보이는지 nvidia-smi -L 로 확인한다.
+#   kubectl apply -f scripts/test/gpu-unit-test.yaml
+#   kubectl logs gpu-unit-test
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gpu-unit-test
+  namespace: default
+spec:
+  restartPolicy: Never
+  containers:
+    - name: check
+      image: nvidia/cuda:12.4.1-base-ubuntu22.04
+      command: ["sh", "-c", "echo NVIDIA_VISIBLE_DEVICES=$NVIDIA_VISIBLE_DEVICES; echo KETI_GPU_UNITS=$KETI_GPU_UNITS; nvidia-smi -L"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1

@@ -1,7 +1,4 @@
-# Resource Scheduler Dependencies (KubeEdge 전용)
-
-# HTTP client (for EdgeCore MetaServer API)
-requests>=2.31.0
+# KETI GPU Plugin Dependencies
 
 # gRPC (for Device Plugin)
 grpcio>=1.60.0

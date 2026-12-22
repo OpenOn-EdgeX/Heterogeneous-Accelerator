@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """
-KETI GPU Plugin for KubeEdge
+KETI GPU Plugin
 Entry point for the DaemonSet application
 
-구성요소:
-1. Device Plugin - kubelet/EdgeCore와 통신 (순서 보장)
-2. Resource Scheduler - GPU 할당 정책/로직 (우리 핵심!)
-
-Watcher 제거됨 - Device Plugin이 kubelet 연동 담당
-GPUTracker 제거됨 - kubelet이 디바이스 할당 상태 관리
+노드의 NVIDIA GPU를 찾아 가상 단위로 kubelet에 등록한다.
+SM·메모리 분할은 하지 않는다(KETRIS 담당).
 """
 
 import os
@@ -20,11 +16,11 @@ import time
 # Add parent directory to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pkg.scheduler import ResourceScheduler
+from pkg.config import VGPU_UNITS, get_config_summary
 
 # Device Plugin
 try:
-    from pkg.device_plugin import KETIDevicePlugin, RESOURCE_NAME
+    from pkg.device_plugin import KETIDevicePlugin, RESOURCE_NAME, HEALTHY
     DEVICE_PLUGIN_AVAILABLE = True
 except ImportError as e:
     DEVICE_PLUGIN_AVAILABLE = False
@@ -44,44 +40,13 @@ class Application:
     def __init__(self):
         self.running = True
 
-        # Deploy vai_accelerator.so for KETI SM partitioning
-        self._deploy_vai_accelerator()
-
-        # Initialize Resource Scheduler (핵심 로직)
-        logger.info("Initializing Resource Scheduler...")
-        self.scheduler = ResourceScheduler()
-
-        # Initialize Device Plugin
-        self._init_device_plugin()
-
-    def _deploy_vai_accelerator(self):
-        """Copy vai_accelerator.so to host for GPU pods to use"""
-        import shutil
-        src = "/app/libvai_accelerator.so"
-        dst_dir = "/var/lib/keti"
-        dst = f"{dst_dir}/libvai_accelerator.so"
-
-        try:
-            os.makedirs(dst_dir, exist_ok=True)
-            if os.path.exists(src):
-                shutil.copy2(src, dst)
-                os.chmod(dst, 0o755)
-                logger.info(f"Deployed vai_accelerator.so to {dst}")
-            else:
-                logger.warning(f"vai_accelerator.so not found at {src}")
-        except Exception as e:
-            logger.warning(f"Failed to deploy vai_accelerator.so: {e}")
-
-    def _init_device_plugin(self):
-        """Initialize Device Plugin after scheduler is ready"""
-        # Initialize Device Plugin (kubelet 연동)
         if not DEVICE_PLUGIN_AVAILABLE:
             raise RuntimeError("Device Plugin not available - proto files not generated?")
 
+        logger.info(f"Config: {get_config_summary()}")
         logger.info("Initializing Device Plugin...")
-        self.device_plugin = KETIDevicePlugin(scheduler=self.scheduler)
+        self.device_plugin = KETIDevicePlugin()
 
-        # Register signal handlers
         signal.signal(signal.SIGTERM, self._signal_handler)
         signal.signal(signal.SIGINT, self._signal_handler)
 
@@ -96,32 +61,21 @@ class Application:
         logger.info("KETI GPU Plugin Starting...")
         logger.info("=" * 50)
 
-        # Print node info
-        node_name = os.environ.get('NODE_NAME', 'unknown')
-        pod_name = os.environ.get('POD_NAME', 'unknown')
-        logger.info(f"Node: {node_name}")
-        logger.info(f"Pod: {pod_name}")
+        logger.info(f"Node: {os.environ.get('NODE_NAME', 'unknown')}")
+        logger.info(f"Pod: {os.environ.get('POD_NAME', 'unknown')}")
 
-        # Start Device Plugin
-        logger.info("Starting Device Plugin...")
         if self.device_plugin.start():
             logger.info(f"Device Plugin registered: {RESOURCE_NAME}")
         else:
             logger.error("Device Plugin failed to start")
             return
 
-        # Start Scheduler
-        self.scheduler.start()
-
         logger.info("=" * 50)
         logger.info("KETI GPU Plugin is running!")
         logger.info("=" * 50)
-        logger.info(f"Resource name: {RESOURCE_NAME}")
-        logger.info("Pods can request GPU with:")
-        logger.info(f"  resources.limits.{RESOURCE_NAME}: <units>")
-        logger.info("  (1 unit = 10% GPU)")
+        logger.info(f"Resource name: {RESOURCE_NAME} ({VGPU_UNITS} units per GPU)")
+        logger.info(f"Pods can request GPU with: resources.limits.{RESOURCE_NAME}: <units>")
 
-        # Main loop
         while self.running:
             try:
                 self._periodic_status()
@@ -130,22 +84,18 @@ class Application:
                 logger.error(f"Error in main loop: {e}")
                 time.sleep(5)
 
-        # Cleanup
         self._shutdown()
 
     def _periodic_status(self):
         """Periodic status logging"""
-        status = self.scheduler.get_status()
-        if status['total_pods'] > 0:
-            logger.info(f"Status: {status['total_pods']} GPU pods, "
-                       f"memory={status['total_allocated_memory_mb']}MB, "
-                       f"cores={status['total_allocated_cores_percent']}%")
+        devices = self.device_plugin.get_devices()
+        healthy = sum(1 for d in devices if d['health'] == HEALTHY)
+        logger.info(f"Status: {healthy}/{len(devices)} healthy GPU units")
 
     def _shutdown(self):
         """Graceful shutdown"""
         logger.info("Shutting down...")
         self.device_plugin.stop()
-        self.scheduler.stop()
         logger.info("KETI GPU Plugin stopped.")
 
 
