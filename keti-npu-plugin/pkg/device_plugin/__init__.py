@@ -164,23 +164,23 @@ class KETINPUDevicePlugin:
         # Environment variables
         envs = {
             "KETI_NPU_DEVICE_IDS": ",".join(device_ids),
-            "NPU_VISIBLE_DEVICES": ",".join([str(i) for i, _ in enumerate(device_ids)]),
+            "NPU_VISIBLE_DEVICES": ",".join(str(d.index) for d in devices_info if d.index >= 0),
+            "KETI_NPU_MODELS": ",".join(d.model for d in devices_info),
         }
 
         # Mounts (placeholder - add actual NPU library paths if needed)
         mounts = []
 
-        # Device mappings
+        # Device mappings: 할당된 NPU에 속한 장치 노드를 모두 넘긴다 (장치 단위)
         devices = []
-        for i, dev_id in enumerate(device_ids):
-            # Furiosa NPU device path
-            npu_dev_path = f"/dev/npu{i}"
-            if os.path.exists(npu_dev_path):
-                devices.append({
-                    "container_path": npu_dev_path,
-                    "host_path": npu_dev_path,
-                    "permissions": "rw",
-                })
+        for dev in devices_info:
+            for path in dev.dev_paths:
+                if os.path.exists(path):
+                    devices.append({
+                        "container_path": path,
+                        "host_path": path,
+                        "permissions": "rw",
+                    })
 
         logger.info(f"NPU Allocation complete: {len(device_ids)} device(s)")
 

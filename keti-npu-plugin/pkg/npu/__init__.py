@@ -1,18 +1,38 @@
 """
 NPU Device Management Module
 
-NPU 디바이스 탐지 및 관리
-현재는 placeholder로 가상 디바이스 생성
+NPU 디바이스 탐지 및 관리 (장치 단위)
+- FuriosaAI Warboy: /dev/npu{i}* (npu{i}_mgmt, npu{i}pe{j}, npu{i}ch{k} …)
+- FuriosaAI RNGD : /dev/rngd/npu{i}* (npu{i}mgmt, bar*, dmar, p2pmem, ch*, pe* …)
+실제 장치를 못 찾으면 NPU_DEVICE_COUNT개의 가상 디바이스를 만든다.
+PE 단위 분할은 하지 않는다(KETRIS 담당).
 """
 
 import os
+import re
 import logging
 from typing import List, Dict, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..config import NPU_DEVICE_COUNT, HEALTHY, UNHEALTHY
 
 logger = logging.getLogger(__name__)
+
+DEV_ROOT = os.environ.get("KETI_DEV_ROOT", "/dev")
+RNGD_ROOT = os.environ.get("KETI_RNGD_ROOT", os.path.join(DEV_ROOT, "rngd"))
+
+
+def _list(root: str) -> List[str]:
+    try:
+        return sorted(os.listdir(root))
+    except OSError:
+        return []
+
+
+def _npu_nodes(root: str, index: int) -> List[str]:
+    """root 아래에서 NPU index 에 속한 장치 노드 (npu{index} 뒤에 숫자가 오지 않는 이름)."""
+    pat = re.compile(rf"^npu{index}(?!\d)")
+    return [os.path.join(root, n) for n in _list(root) if pat.match(n)]
 
 
 @dataclass
@@ -24,6 +44,8 @@ class NPUDevice:
     health: str
     vendor: str = "Unknown"
     model: str = "Unknown"
+    index: int = -1
+    dev_paths: List[str] = field(default_factory=list)   # Allocate 때 넘길 장치 노드
 
 
 class NPUManager:
@@ -67,41 +89,47 @@ class NPUManager:
             return False
 
     def _detect_real_devices(self) -> List[NPUDevice]:
-        """
-        실제 NPU 디바이스 탐지
+        """실제 NPU 디바이스 탐지 (Warboy + RNGD)"""
+        return self._detect_warboy() + self._detect_rngd()
 
-        TODO: 실제 NPU 하드웨어 탐지 로직 구현
-        - Furiosa NPU: /dev/npu* 확인
-        - 기타 NPU: 벤더별 SDK 사용
-        """
+    def _detect_warboy(self) -> List[NPUDevice]:
+        """FuriosaAI Warboy 탐지: /dev/npu{i}*"""
         devices = []
-
-        # Furiosa NPU 탐지 시도
-        furiosa_devices = self._detect_furiosa_npu()
-        if furiosa_devices:
-            devices.extend(furiosa_devices)
-
+        indices = sorted({int(m.group(1)) for n in _list(DEV_ROOT)
+                          for m in [re.match(r"^npu(\d+)", n)] if m})
+        for i in indices:
+            nodes = _npu_nodes(DEV_ROOT, i)
+            devices.append(NPUDevice(
+                id=f"npu-{i}",
+                uuid=f"FURIOSA-NPU-{i:04d}",
+                memory_mb=16 * 1024,  # 16GB
+                health=HEALTHY,
+                vendor="FuriosaAI",
+                model="Warboy",
+                index=i,
+                dev_paths=nodes,
+            ))
+            logger.info(f"Detected Warboy NPU {i}: {len(nodes)} device node(s)")
         return devices
 
-    def _detect_furiosa_npu(self) -> List[NPUDevice]:
-        """Furiosa NPU 탐지"""
+    def _detect_rngd(self) -> List[NPUDevice]:
+        """FuriosaAI RNGD 탐지: /dev/rngd/npu{i}mgmt 가 있으면 1기"""
         devices = []
-
-        # /dev/npu* 디바이스 확인
-        for i in range(8):  # 최대 8개 NPU 검색
-            dev_path = f"/dev/npu{i}"
-            if os.path.exists(dev_path):
-                device = NPUDevice(
-                    id=f"npu-{i}",
-                    uuid=f"FURIOSA-NPU-{i:04d}",
-                    memory_mb=16 * 1024,  # 16GB
-                    health=HEALTHY,
-                    vendor="FuriosaAI",
-                    model="Warboy"
-                )
-                devices.append(device)
-                logger.info(f"Detected Furiosa NPU: {dev_path}")
-
+        indices = sorted({int(m.group(1)) for n in _list(RNGD_ROOT)
+                          for m in [re.match(r"^npu(\d+)mgmt$", n)] if m})
+        for i in indices:
+            nodes = _npu_nodes(RNGD_ROOT, i)
+            devices.append(NPUDevice(
+                id=f"rngd-{i}",
+                uuid=f"FURIOSA-RNGD-{i:04d}",
+                memory_mb=48 * 1024,  # 48GB HBM3
+                health=HEALTHY,
+                vendor="FuriosaAI",
+                model="RNGD",
+                index=i,
+                dev_paths=nodes,
+            ))
+            logger.info(f"Detected RNGD NPU {i}: {len(nodes)} device node(s)")
         return devices
 
     def _create_virtual_devices(self) -> List[NPUDevice]:
